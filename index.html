@@ -1102,11 +1102,48 @@ function printWrapped(title,html,lh){
  const css=`@page{size:A4;margin:${full?'0':'12mm 14mm'}}html,body{margin:0;background:${full?'none':'#fff'}}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}${QCSS}${LCSS}.pg{width:auto;min-height:0;padding:0;overflow:visible;background:transparent}`+(full?`.fbg{position:fixed;top:0;left:0;width:210mm;height:297mm;z-index:-1}table.fw{width:100%;border-collapse:collapse}table.fw td{padding:0;border:0}table.fw>tbody>tr>td{padding:0 14mm}`:'');
  const body=full?`<img class="fbg" src="${lh.img}" alt=""><table class="fw"><thead><tr><td><div style="height:${pt}mm"></div></td></tr></thead><tfoot><tr><td><div style="height:${pb}mm"></div></td></tr></tfoot><tbody><tr><td>${html}</td></tr></tbody></table>`:html;
  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${css}</style></head><body>${body}<script>window.onload=function(){setTimeout(function(){print()},500)}<\/script></body></html>`);w.document.close()}
+/* ---- AI providers: gemini / groq / openrouter / none (templates) ---- */
+const PROV={gemini:{n:'Google Gemini (free key, reads PDF & photos directly)',k:'gem',m:'gemini-2.5-flash-lite',ml:['gemini-2.5-flash-lite','gemini-2.5-flash','gemini-2.0-flash'],u:'aistudio.google.com/apikey'},
+ groq:{n:'Groq (free key, very fast)',k:'groq',m:'llama-3.3-70b-versatile',ml:['llama-3.3-70b-versatile','llama-3.1-8b-instant'],u:'console.groq.com/keys'},
+ openrouter:{n:'OpenRouter (free models)',k:'orr',m:'meta-llama/llama-3.3-70b-instruct:free',ml:['meta-llama/llama-3.3-70b-instruct:free','google/gemma-3-27b-it:free','openai/gpt-oss-20b:free'],u:'openrouter.ai/keys'},
+ none:{n:'No AI — free built-in templates (no key needed)'}};
+const aiProv=()=>PROV[db.set.aip]?db.set.aip:'gemini';
+const aiModel=()=>(db.set['aim_'+aiProv()]||PROV[aiProv()].m||'').trim();
+const loadScript=u=>new Promise((res,rej)=>{if(document.querySelector('script[src="'+u+'"]'))return res();const s=document.createElement('script');s.src=u;s.onload=res;s.onerror=()=>rej(new Error('Could not load '+u.split('/')[2]+' — check your internet.'));document.head.appendChild(s)});
+async function ocrImg(src){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.1.1/tesseract.min.js');const r=await Tesseract.recognize(src,'eng');return r.data.text||''}
+async function fileText(f){
+ if(f.text)return f.text;
+ if(f.mime=='application/pdf'){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const doc=await pdfjsLib.getDocument({data:b64u8(f.b64)}).promise;let t='';
+  for(let i=1;i<=Math.min(doc.numPages,6);i++){const pg=await doc.getPage(i),c=await pg.getTextContent();t+=c.items.map(z=>z.str).join(' ')+'\n\n'}
+  if(t.replace(/\s/g,'').length>=60)return t;
+  t='';for(let i=1;i<=Math.min(doc.numPages,3);i++){const pg=await doc.getPage(i),vp=pg.getViewport({scale:2}),cv=document.createElement('canvas');cv.width=vp.width;cv.height=vp.height;await pg.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;t+=await ocrImg(cv.toDataURL('image/png'))+'\n\n'}
+  return t}
+ return ocrImg('data:'+f.mime+';base64,'+f.b64)}
+async function chatJSON(url,key,model,prompt,extra){
+ const r=await fetch(url,{method:'POST',headers:Object.assign({'Content-Type':'application/json','Authorization':'Bearer '+key},extra||{}),body:JSON.stringify({model,temperature:.4,response_format:{type:'json_object'},messages:[{role:'user',content:prompt}]})});
+ const j=await r.json().catch(()=>null);if(!r.ok)throw new Error((PROV[aiProv()].n.split(' (')[0])+': '+((j&&j.error&&(j.error.message||j.error))||('HTTP '+r.status)));
+ const t=j&&j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content;if(!t)throw new Error('The AI returned no text. Please try again.');
+ try{return JSON.parse(t.trim().replace(/^```(?:json)?\s*/i,'').replace(/```\s*$/,''))}catch(e){throw new Error('The AI answer was not in the expected format. Press the button again.')}}
+async function aiRun(prompt,file){
+ const pv=aiProv();if(pv=='none')throw new Error('AI is switched off — use a template, or choose a free AI provider in ⚙ settings.');
+ const key=(db.set[PROV[pv].k]||'').trim();if(!key)throw new Error('Add your free '+PROV[pv].n.split(' (')[0]+' key first (click “⚙ AI settings”).');
+ if(pv=='gemini'){const parts=[{text:prompt}];if(file){if(file.text)parts.push({text:'RECEIVED LETTER TEXT:\n'+file.text.slice(0,60000)});else parts.push({inline_data:{mime_type:file.mime,data:file.b64}})}return gemCall(parts)}
+ let full=prompt;if(file){lbusy='Reading the letter text…';draw();const t=(await fileText(file)).trim();if(t.length<20)throw new Error('Could not read any text from this file. Try a clearer scan, or use Gemini.');full+='\n\nRECEIVED LETTER TEXT:\n'+t.slice(0,12000);lbusy='AI is writing…';draw()}
+ return pv=='groq'?chatJSON('https://api.groq.com/openai/v1/chat/completions',key,aiModel(),full):chatJSON('https://openrouter.ai/api/v1/chat/completions',key,aiModel(),full,{'X-Title':'Intech CRM'})}
+/* ---- no-AI templates ---- */
+const LTPL=[['Acknowledge receipt of letter','Acknowledgement of your letter [letter no.] dated [date]','We acknowledge receipt of your letter referred above and thank you for the same.\n\nThe matter is under examination and we shall revert to you shortly.'],
+ ['Accept the work / confirm start','Confirmation of work — [work name]','With reference to your letter [letter no.] dated [date], we thank you for the opportunity.\n\nWe confirm that we shall commence the work on [date] subject to site access and issue of the work order.\n\nKindly arrange the necessary permissions and a site representative.'],
+ ['Request work order / advance','Request for issue of work order — [work name]','With reference to our quotation [quotation no.] dated [date], we request you to kindly issue the work order at the earliest so that the work can be started without delay.'],
+ ['Submit documents / report','Submission of [documents / report] — [work name]','We are pleased to submit herewith [documents / report] for the work referred above.\n\nKindly acknowledge receipt and let us know if any clarification is required.'],
+ ['Payment request','Request for release of payment — Invoice [invoice no.]','This is to bring to your kind notice that our invoice no. [invoice no.] dated [date] for Rs. [amount] against [work name] is still pending.\n\nWe request you to kindly release the payment at the earliest.'],
+ ['Request extension of time','Request for extension of time — [work name]','With reference to the above work, we request an extension of time up to [date] due to [reason].\n\nWe assure you of completing the work within the extended period.'],
+ ['Reply to query / clarification','Reply to your letter [letter no.] dated [date]','With reference to your above letter, we would like to clarify as under:\n\n1. [point 1]\n2. [point 2]\n\nPlease let us know if any further information is required.']];
 /* ---- Gemini ---- */
 const TONES=['Formal & polite','Friendly & cooperative','Firm','Apologetic','Reminder / follow-up','Short & to the point'];
 async function gemCall(parts){
- const k=(db.set.gem||'').trim();if(!k)throw new Error('Add your Gemini API key first (click “⚙ Gemini key”).');
- const m=(db.set.gmodel||'gemini-2.5-flash').trim();
+ const k=(db.set.gem||'').trim();if(!k)throw new Error('Add your Gemini API key first (click “⚙ AI settings”).');
+ const m=aiModel()||'gemini-2.5-flash-lite';
  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(m)+':generateContent?key='+encodeURIComponent(k),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{role:'user',parts}],generationConfig:{temperature:.4,responseMimeType:'application/json'}})});
  const j=await r.json().catch(()=>null);
  if(!r.ok)throw new Error('Gemini: '+((j&&j.error&&j.error.message)||('HTTP '+r.status)));
@@ -1160,8 +1197,9 @@ ${rep?`<label>Upload the received letter <span class="mu">(PDF, photo / scan, Wo
 <label>What should our reply say? <span class="mu">(optional — rough points are enough)</span></label><textarea data-l="instr" rows="3" placeholder="e.g. Thank them, confirm we will start the survey on 5th Dec, ask for site access and the work order">${esc(x.instr)}</textarea>`
 :`<label>What is the letter about?</label><textarea data-l="instr" rows="4" placeholder="e.g. Request DDA to release our pending payment for the drone survey of Rohini site, invoice no. INV/2026/012, 2 reminders already sent">${esc(x.instr)}</textarea>`}
 <label>Tone</label><select data-l="tone">${TONES.map(t=>`<option${t==x.tone?' selected':''}>${esc(t)}</option>`).join('')}</select>
-<p><button class="btn" data-lai${lbusy?' disabled':''}>${lbusy?'⏳ '+esc(lbusy):rep?'✨ Read letter &amp; write reply':'✨ Write letter with Gemini'}</button> <button class="btn g s" data-lset>⚙ Gemini key</button></p>
-${db.set.gem?'':'<p class="mu">Add your free Gemini API key with ⚙ to use AI — or simply type the letter yourself below.</p>'}
+${aiProv()=='none'?`<label>Template</label><select data-l="tpl"><option value="">— Choose a template —</option>${LTPL.map((t,i)=>`<option value="${i}"${x.tpl==i&&x.tpl!==''&&x.tpl!=null?' selected':''}>${esc(t[0])}</option>`).join('')}</select>`:''}
+<p><button class="btn" data-lai${lbusy?' disabled':''}>${lbusy?'⏳ '+esc(lbusy):aiProv()=='none'?'📄 Fill from template':rep?'✨ Read letter &amp; write reply':'✨ Write letter with AI'}</button> <button class="btn g s" data-lset>⚙ AI settings</button></p>
+${aiProv()!='none'&&!(db.set[PROV[aiProv()].k]||'').trim()?'<p class="mu">Add a free AI key in ⚙ AI settings — or choose “No AI — templates”, or just type the letter below.</p>':''}
 ${lerr?`<div class="al"><div>${esc(lerr)}</div></div>`:''}
 ${rep&&x.recv?`<div class="lai"><b>What Gemini understood from the received letter</b><div style="white-space:pre-line;margin-top:4px">${esc(x.recv)}</div></div>`:''}</div>
 <div class="card"><b>2. Letter — check &amp; edit</b>
@@ -1184,12 +1222,14 @@ function lList(){
  return `<div class="top"><h2>Letters</h2><button class="btn g" data-lset>⚙ Settings</button><button class="btn g" data-ln="new">✉ New letter</button><button class="btn" data-ln="reply">↩ Reply to a received letter</button></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px"><select id="ltf" style="width:auto"><option value="all"${lt=='all'?' selected':''}>All letters (${L.length})</option><option value="reply"${lt=='reply'?' selected':''}>Replies</option><option value="new"${lt=='new'?' selected':''}>New letters</option></select><input id="lqi" placeholder="Search ref, client, subject…" value="${esc(lq)}" style="max-width:300px"></div>
 <div class="card tw">${F.length?`<table class="lt"><tr class="hd"><th>Ref</th><th>Date</th><th>Client</th><th>Subject</th><th>Type</th><th>Status</th><th></th></tr>${F.map(x=>`<tr><td>${esc(x.no)}</td><td>${esc(fd(x.date))}</td><td>${esc(clientName(x.client))}</td><td style="white-space:normal;min-width:200px">${esc(x.subject)}</td><td>${x.k=='reply'?'↩ Reply':'✉ New'}</td><td><span class="lbadge">${esc(x.status||'Draft')}${x.sentOn?' · '+esc(fd(x.sentOn)):''}</span></td><td style="white-space:nowrap"><button class="btn g s" data-lo2="${x.id}">Open</button> <button class="btn g s" data-lw2="${x.id}">Word</button> <button class="btn g s" data-lp2="${x.id}">Print</button> <button class="btn g s" data-lsd2="${x.id}">Send</button> <button class="btn g s r" data-ld2="${x.id}">✕</button></td></tr>`).join('')}</table>`:'<p class="mu" style="padding:14px">No letters yet. Click <b>↩ Reply to a received letter</b> and upload a letter — Gemini will write the reply for you.</p>'}</div>`}
-function lSet(){return `<div class="top"><h2>Letter settings</h2><button class="btn g" data-lb>← Back</button></div>
-<div class="card" id="lsc"><b>Google Gemini (AI)</b><p class="mu">Create a free API key at <b>aistudio.google.com/apikey</b> and paste it here. It is saved in your CRM database (owner login only).</p>
-<label>Gemini API key</label><input type="password" data-lg="gem" value="${esc(db.set.gem||'')}" autocomplete="off" placeholder="AIza…">
-<label>Model</label><input data-lg="gmodel" list="gml" value="${esc(db.set.gmodel||'gemini-2.5-flash')}"><datalist id="gml"><option value="gemini-2.5-flash"><option value="gemini-2.5-pro"><option value="gemini-2.0-flash"><option value="gemini-flash-latest"></datalist>
-<label>About your company <span class="mu">(Gemini uses this to write correct replies)</span></label><textarea data-lg="gprof" rows="4">${esc(db.set.gprof||DEF_PROFILE)}</textarea>
-<p><button class="btn" data-lgt>Test key</button> <span id="lgm" class="mu"></span></p></div>
+function lSet(){const pv=aiProv(),P=PROV[pv];return `<div class="top"><h2>Letter settings</h2><button class="btn g" data-lb>← Back</button></div>
+<div class="card" id="lsc"><b>Free AI for letters</b><p class="mu">Pick any one. All of these have a free plan with no card needed (limits apply). Your key is saved in your CRM database (owner login only).</p>
+<label>AI provider</label><select data-lg="aip">${Object.keys(PROV).map(k=>`<option value="${k}"${k==pv?' selected':''}>${esc(PROV[k].n)}</option>`).join('')}</select>
+${pv=='none'?'<p class="mu">Templates need no internet or key: choose a template in the letter screen and edit the [brackets].</p>':`<p class="mu">Get a free key at <b>${esc(P.u)}</b>.${pv=='gemini'?'':' This provider reads the letter text in your browser first (PDF text, and OCR for scanned photos), so a scan can take 10–30 seconds.'}</p>
+<label>API key</label><input type="password" data-lg="${P.k}" value="${esc(db.set[P.k]||'')}" autocomplete="off">
+<label>Model</label><input data-lg="aim_${pv}" list="gml" value="${esc(aiModel())}"><datalist id="gml">${P.ml.map(m=>`<option value="${esc(m)}">`).join('')}</datalist>`}
+<label>About your company <span class="mu">(the AI uses this to write correct replies)</span></label><textarea data-lg="gprof" rows="4">${esc(db.set.gprof||DEF_PROFILE)}</textarea>
+${pv=='none'?'':'<p><button class="btn" data-lgt>Test key</button> <span id="lgm" class="mu"></span></p>'}</div>
 <div class="card"><b>Letterhead</b><p class="mu">Letters, quotations and invoices use <b>${esc(BLH.name)}</b>: the header and footer repeat on every printed page, and the Word downloads are built on your original .docx letterhead. Signatures and stamps are shared with Quotations.</p></div>`}
 function lettersView(){return lv=='edit'&&le?lEdit():lv=='set'?lSet():lList()}
 /* ---- actions ---- */
@@ -1200,12 +1240,13 @@ function applyAI(j,rep,c){const s=v=>String(v==null?'':v).trim();
   le.to=s(j.sender_block)||le.to||toBlock(c);if(s(j.enclosures))le.enc=s(j.enclosures)}
  else if(!le.to)le.to=toBlock(c);
  le.subject=s(j.subject)||le.subject;le.sal=s(j.salutation)||le.sal||'Dear Sir,';le.body=s(j.body)||le.body}
-async function lAI(){if(lbusy||!le)return;lerr='';const rep=le.k=='reply';
+function lTpl(){const t=LTPL[+le.tpl];if(!t){lerr='Choose a template first.';draw();return}const c=db.clients.find(a=>a.id==le.client);lerr='';
+ le.subject=t[1];le.body=t[2]+((le.instr||'').trim()?'\n\n'+le.instr.trim():'');if(!le.to)le.to=toBlock(c);draw()}
+async function lAI(){if(lbusy||!le)return;if(aiProv()=='none'&&!lfile||aiProv()=='none')return lTpl();lerr='';const rep=le.k=='reply';
  try{if(rep&&!lfile)throw new Error('Upload the received letter first.');if(!rep&&!(le.instr||'').trim())throw new Error('Write a few words about what the letter is for.');
   lbusy=rep?'Gemini is reading the letter…':'Gemini is writing…';draw();
-  const c=db.clients.find(a=>a.id==le.client),parts=[{text:lPrompt(rep,c)}];
-  if(rep){if(lfile.text)parts.push({text:'RECEIVED LETTER TEXT:\n'+lfile.text.slice(0,60000)});else parts.push({inline_data:{mime_type:lfile.mime,data:lfile.b64}})}
-  applyAI(await gemCall(parts),rep,c)}
+  const c=db.clients.find(a=>a.id==le.client);
+  applyAI(await aiRun(lPrompt(rep,c),rep?lfile:null),rep,c)}
  catch(e){lerr=e.message||String(e)}
  lbusy='';draw()}
 const lMsg=x=>{const c=clientOf(x),nm=c.contact||c.name||(x.to||'').split('\n')[0]||'Sir/Madam';return `Dear ${nm},\n\nPlease find attached our letter ${x.no||''} dated ${fd(x.date)}${x.subject?' regarding '+x.subject:''}.\n\nRegards,\n${coName()}`};
@@ -1234,9 +1275,8 @@ function lBind(){
   on('[data-ld2]',e=>{if(confirm('Delete this letter?')){db.letters=db.letters.filter(a=>a.id!=e.dataset.ld2);save();draw()}});
   const t=$('#ltf');if(t)t.onchange=()=>{lt=t.value;draw()};const q=$('#lqi');if(q)q.onchange=()=>{lq=q.value;draw()};return}
  if(lv=='set'){on('[data-lb]',()=>{lv=le?'edit':'list';draw()});
-  const s=$('#lsc');if(s)s.onchange=e=>{const k=e.target.dataset.lg;if(k){db.set[k]=e.target.value.trim();save()}};
-  on('[data-lgt]',async()=>{const m=$('#lgm');const el=$('#lsc').querySelector('[data-lg="gem"]');db.set.gem=el.value.trim();db.set.gmodel=($('#lsc').querySelector('[data-lg="gmodel"]').value||'gemini-2.5-flash').trim();save();m.textContent='Testing…';
-   try{await gemCall([{text:'Return JSON {"ok":"working"}'}]);m.textContent='✅ Key works';}catch(x){m.textContent='❌ '+(x.message||x)}});return}
+  const s=$('#lsc');if(s)s.onchange=e=>{const k=e.target.dataset.lg;if(k){db.set[k]=e.target.value.trim();save();if(k=='aip')draw()}};
+  on('[data-lgt]',async()=>{const m=$('#lgm');m.textContent='Testing…';try{await aiRun('Return JSON {"ok":"working"}',null);m.textContent='✅ Key works'}catch(x){m.textContent='❌ '+(x.message||x)}});return}
  if(lv!='edit'||!le)return;
  on('[data-lb]',()=>{lv='list';le=null;draw()});on('[data-lset]',()=>{lv='set';draw()});
  on('[data-lsv]',()=>{if(lSave()){alert('Letter saved.');draw()}});
@@ -1249,7 +1289,7 @@ function lBind(){
   if(p){const[a,id]=p.split('|'),arr=qArr(le[a]).slice(),i=arr.indexOf(id);if(t.checked&&i<0)arr.push(id);if(!t.checked&&i>=0)arr.splice(i,1);le[a]=arr}
   else if(k){le[k]=t.value;if(k=='client'){const c=db.clients.find(a=>a.id==t.value);if(c&&(!le.to||le.to==le._auto)){le._auto=le.to=toBlock(c);f.querySelector('[data-l="to"]').value=le.to}}}
   clearTimeout(tm);tm=setTimeout(lPrev,150)};
- const fi=$('#lfile');if(fi)fi.onchange=async()=>{const file=fi.files[0];if(!file)return;try{lerr='';lbusy='Reading file…';draw();lfile=await lReadFile(file);lbusy='';if((db.set.gem||'').trim())await lAI();else{lerr='File ready. Add your Gemini key (⚙) to write the reply automatically.';draw()}}catch(e){lbusy='';lerr=e.message||String(e);draw()}}}
+ const fi=$('#lfile');if(fi)fi.onchange=async()=>{const file=fi.files[0];if(!file)return;try{lerr='';lbusy='Reading file…';draw();lfile=await lReadFile(file);lbusy='';if(aiProv()!='none'&&(db.set[PROV[aiProv()].k]||'').trim())await lAI();else{lerr=aiProv()=='none'?'File noted. Pick a template and press the button, or type your reply below.':'File ready. Add your free AI key (⚙ AI settings) to write the reply automatically.';draw()}}catch(e){lbusy='';lerr=e.message||String(e);draw()}}}
 
 async function qDocx(x){if(typeof x!='object')x=db.quotes.find(a=>a.id==x)||db.invoices.find(a=>a.id==x);if(!x)return;try{dlBlob(await quoteDocx(x),fname((x.k=='i'?'Invoice ':'Quotation ')+(x.no||''),'docx'))}catch(e){alert('Could not build the Word file: '+(e.message||e))}}
 
