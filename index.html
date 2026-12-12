@@ -317,6 +317,10 @@ async function pull(first){
  db=norm(j);base=db._ts||0;return true}
 let more=false,view='dash',q='',synced=0,tf='all',tshow=10,af='',auf='';
 const isFilled=t=>t.status=='Submitted';
+/* A tender is closed when its date (and time, if given) has passed, when it is marked Closed, or when a result is in */
+const isClosed=t=>{if(t.status=='Closed'||['Won','Lost','Cancelled'].includes(t.award))return true;if(!t.date)return false;const e=new Date(t.date+'T'+(t.time||'23:59:59'));return e<new Date()};
+let tab='open',when='';const picked=new Set();
+const leftTxt=t=>{if(isClosed(t))return '<span style="color:var(--mu)">Closed</span>';const d=dleft(t.date);if(d==null)return '—';return `<b class="${d<=2?'bad':d<=7?'wa':'ok'}">${d==0?'Today':d==1?'Tomorrow':d+' days'}</b>`};
 const hash=async p=>{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('intech:'+p));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')};
 const uid=()=>Math.random().toString(36).slice(2,8).toUpperCase();
 const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
@@ -330,7 +334,7 @@ const quoteTotal=x=>qCalc(x).tot;
 const clientOpts=()=>db.clients.map(c=>[c.id,c.name]);
 const E={
 clients:{t:'Clients & Leads',f:[['name','Company / Name','text'],['contact','Contact person','text'],['phone','Phone (with country code)','text'],['email','Email','text'],['city','City','text'],['gst','GST number (GSTIN)','text'],['pan','PAN number','text'],['status','Stage','select',['Lead','Contacted','Negotiation','Active','Inactive']],['notes','Notes','textarea']],c:['name','contact','phone','city','gst','pan','status']},
-tenders:{t:'Tenders',f:[['name','Tender name','text'],['tid','Tender ID','text'],['client','Client / Department','select',clientOpts],['date','Tender date','date'],['time','Time','time'],['value','Estimated cost / rate (₹)','number'],['status','Tender status','select',['Identified','Preparing','Submitted','Closed']],['award','Award status','select',['Pending','Won','Lost','Cancelled']],['owner','Assigned to','text'],['link','Drive link','url'],['notes','Description','textarea']],c:['tid','name','date','filled','award','owner','value']},
+tenders:{t:'Tenders',f:[['name','Tender name','text'],['tid','Tender ID','text'],['client','Client / Department','select',clientOpts],['date','Tender date','date'],['time','Time','time'],['value','Estimated cost / rate (₹)','number'],['status','Tender status','select',['Identified','Preparing','Submitted','Closed']],['award','Award status','select',['Pending','Won','Lost','Cancelled']],['owner','Assigned to','text'],['link','Drive link','url'],['notes','Description','textarea']],c:['tid','name','date','left','filled','award','owner','value']},
 projects:{t:'Projects',f:[['name','Project name','text'],['client','Client','select',clientOpts],['budget','Budget (₹)','number'],['progress','Progress %','number'],['deadline','Deadline','date'],['status','Status','select',['Planning','Running','On hold','Completed']]],c:['name','client','budget','spent','profit','progress','deadline','status']},
 tasks:{t:'Tasks',f:[['title','Task','text'],['who','Assigned to','text'],['due','Due date','date'],['pri','Priority','select',['High','Medium','Low']],['done','Done','check']],c:['title','who','due','pri','done']},
 quotes:{t:'Quotations',f:[['no','Quote no.','text'],['client','Client','select',clientOpts],['item','Description','text'],['amount','Amount before tax (₹)','number'],['gst','GST %','number'],['date','Date','date'],['status','Status','select',['Draft','Sent','Accepted','Rejected','Paid']]],c:['no','client','item','amount','total','status']},
@@ -339,6 +343,7 @@ logs:{t:'Field work log',f:[['date','Date','date'],['project','Project','text'],
 };
 function cell(k,r,m){
  const v=r[k];
+ if(k=='left')return leftTxt(r);
  if(k=='filled'){const o=[['Identified','❌ Not filled'],['Preparing','🛠 Preparing'],['Submitted','✅ Filled'],['Closed','🔒 Closed']];return `<select data-st="${r.id}" style="width:auto;min-width:130px;padding:4px 8px;font-weight:600;color:${r.status=='Submitted'?'var(--ok)':r.status=='Closed'?'var(--mu)':'var(--bad)'}">${o.map(([a,b])=>`<option value="${a}" ${(r.status||'Identified')==a?'selected':''}>${b}</option>`).join('')}</select>`}
  if(k=='name'&&m=='tenders')return `<span class="tn" title="${esc(v)}">${esc(v)}</span>`;
  if(k=='client')return esc(clientName(v)!='—'?clientName(v):((r.to||'').split('\n')[0]||'—'));
@@ -422,7 +427,7 @@ function remindPopup(){
  D.showModal();$('#pc').onclick=()=>D.close();
  D.querySelectorAll('[data-pw]').forEach(b=>b.onclick=()=>wa(db.tenders.find(x=>x.id==b.dataset.pw)));
 }
-const dueTenders=()=>db.tenders.filter(t=>t.status!='Closed'&&t.status!='Submitted'&&t.award!='Won'&&t.award!='Lost'&&dleft(t.date)!=null&&dleft(t.date)>=0&&dleft(t.date)<=2).sort((a,b)=>a.date.localeCompare(b.date));
+const dueTenders=()=>db.tenders.filter(t=>!isClosed(t)&&t.status!='Submitted'&&t.award!='Won'&&t.award!='Lost'&&dleft(t.date)!=null&&dleft(t.date)>=0&&dleft(t.date)<=2).sort((a,b)=>a.date.localeCompare(b.date));
 /* ---------- Google Sheet live sync ---------- */
 const csvParse=t=>{const r=[];let a=[],c='',q=0;for(let i=0;i<t.length;i++){const h=t[i];if(q){if(h=='"'){if(t[i+1]=='"'){c+='"';i++}else q=0}else c+=h}else if(h=='"')q=1;else if(h==','){a.push(c);c=''}else if(h=='\n'||h=='\r'){if(h=='\r'&&t[i+1]=='\n')i++;a.push(c);r.push(a);a=[];c=''}else c+=h}if(c||a.length){a.push(c);r.push(a)}return r};
 let syncMsg='',syncing=false;
@@ -520,7 +525,7 @@ function ai(){
 const logo=(h=40)=>{const c=db.set.logo,l=c||LOGO,bg=c?'#fff;border:1px solid #dde2ea':'#0f1722';return l?`<span style="display:inline-block;background:${bg};border-radius:10px;padding:6px 10px;line-height:0;-webkit-print-color-adjust:exact;print-color-adjust:exact"><img src="${l}" alt="Intech Engineers" style="height:${h}px;width:auto;display:block"></span>`:''};
 
 function dash(){
- const open=db.tenders.filter(t=>t.status!='Closed'&&!['Won','Lost','Cancelled'].includes(t.award)&&(t.status=='Submitted'||dleft(t.date)>=0));
+ const open=db.tenders.filter(t=>!isClosed(t));
  const won=db.tenders.filter(t=>t.award=='Won'),dec=db.tenders.filter(t=>t.award=='Won'||t.award=='Lost');
  const stats=[['Clients & leads',db.clients.length],['Open tenders',open.length],['Tender pipeline',inr(open.reduce((s,t)=>s+Number(t.value||0),0))],['Tender win rate',dec.length?Math.round(won.length/dec.length*100)+'%':'—'],['Running projects',db.projects.filter(p=>p.status=='Running').length],['Pending tasks',db.tasks.filter(t=>!t.done).length],['Quotes outstanding',inr(db.quotes.filter(x=>['Sent','Accepted'].includes(x.status)).reduce((s,x)=>s+quoteTotal(x),0))],...xStats()];
  const stages=['Lead','Contacted','Negotiation','Active','Inactive'],mx=Math.max(1,...stages.map(s=>db.clients.filter(c=>c.status==s).length));
@@ -538,15 +543,22 @@ function team(){
 <p id="wh" style="color:var(--mu);font-size:12px;margin:4px 0"></p><p><button class="btn" id="sw">Save number</button></p>${me.role=='admin'?`<hr style="border:0;border-top:1px solid var(--bd)"><b>Company logo</b><p><input type="file" id="lf" accept="image/*"></p><hr style="border:0;border-top:1px solid var(--bd)"><b>Google Sheet (tender sync)</b><label>Sheet link or ID</label><input id="sid" value="${esc(db.set.sheet)}"><label>Tab gid</label><input id="sgid" value="${esc(db.set.gid)}"><p><button class="btn" id="ss">Save &amp; sync now</button></p><hr style="border:0;border-top:1px solid var(--bd)"><b>Send changes back to the Sheet (optional)</b><p style="color:var(--mu);margin:4px 0;font-size:12.5px">When you change Filled / Award status here, the same change is written to the Google Sheet. Needs the small Apps Script (steps provided separately).</p><label>Apps Script web app URL</label><input id="gurl" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(db.set.gas||'')}"><label>Secret word</label><input id="gtok" type="password" autocomplete="off" value="${esc(db.set.gtok||'')}"><p><button class="btn" id="gs">Save &amp; test connection</button></p>`:''}<hr style="border:0;border-top:1px solid var(--bd)"><b>Backup</b><p style="color:var(--mu);margin:4px 0">${CLOUD_ON?'Data is stored in your secure cloud database. A backup copy is still a good idea.':'Data is stored in this browser only. Download a backup regularly.'}</p><button class="btn g" id="bk">Download backup</button> <button class="btn g" id="rs">Restore backup</button><input type="file" id="rf" accept=".json" hidden></div></div>`;
 }
 function listView(m){
- const cfg=E[m],hd=cfg.c.map(k=>({filled:'Filled?',total:'Total incl. GST',tid:'ID',pri:'Priority',who:'Assigned',due:'Due',paid:'Received',bal:'Balance',pstatus:'Payment',spent:'Spent',profit:'Profit',photos:'Photos'}[k]||(cfg.f.find(f=>f[0]==k)||[0,k])[1].split(' (')[0])),ql=q.toLowerCase();
+ const cfg=E[m],hd=cfg.c.map(k=>({left:'Closes in',filled:'Filled?',total:'Total incl. GST',tid:'ID',pri:'Priority',who:'Assigned',due:'Due',paid:'Received',bal:'Balance',pstatus:'Payment',spent:'Spent',profit:'Profit',photos:'Photos'}[k]||(cfg.f.find(f=>f[0]==k)||[0,k])[1].split(' (')[0])),ql=q.toLowerCase();
  const rows=db[m].filter(r=>!ql||JSON.stringify(r.photos?{...r,photos:0}:r).toLowerCase().includes(ql)).sort((a,b)=>String(a.date||a.due||a.deadline||'9').localeCompare(String(b.date||b.due||b.deadline||'9')));if(['tenders','invoices','logs'].includes(m))rows.reverse();
  let all=rows,cnt={all:0,f:0,n:0};
+ let tc={open:0,closed:0};
+ if(m=='tenders'){all.forEach(t=>tc[isClosed(t)?'closed':'open']++);all=all.filter(t=>isClosed(t)==(tab=='closed'));
+  const key=t=>(t.date||(tab=='open'?'9999':''))+(t.time||'');all.sort((a,b)=>tab=='open'?key(a).localeCompare(key(b)):key(b).localeCompare(key(a)));
+  if(tab=='open'&&when!=='')all=all.filter(t=>{const d=dleft(t.date);return d!=null&&d<=+when});}
  if(m=='tenders'){all.forEach(t=>{cnt.all++;isFilled(t)?cnt.f++:cnt.n++});if(tf=='f')all=all.filter(isFilled);else if(tf=='n')all=all.filter(t=>!isFilled(t));if(af)all=all.filter(t=>(t.award||'Pending')==af);if(auf)all=all.filter(t=>authOf(t)==auf)}
  const total=all.length,shown=m=='tenders'?all.slice(0,tshow):all,left=total-shown.length;
+ const ids=shown.map(r=>r.id);if(m=='tenders')[...picked].forEach(id=>{if(!ids.includes(id))picked.delete(id)});
+ const top=m=='tenders'?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px">${[['open','🟢 Open tenders',tc.open],['closed','🔒 Closed tenders',tc.closed]].map(([k,l,n])=>`<button class="btn ${tab==k?'':'g'}" data-tab="${k}">${l} (${n})</button>`).join('')}${tab=='open'?[['','Any date'],['0','Today'],['7','Next 7 days']].map(([k,l])=>`<button class="btn s ${when===k?'':'g'}" data-when="${k}">${l}</button>`).join(''):''}</div>
+ <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:0 0 10px"><label style="display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="pall" style="width:auto;min-height:0" ${ids.length&&picked.size==ids.length?'checked':''}> Select all shown</label><b id="pn">${picked.size} selected</b>${[['filled','✅ Mark filled'],['nf','❌ Mark not filled'],...(tab=='open'?[['close','🔒 Close']]:[['Won','🏆 Won'],['Lost','Lost']]),['Cancelled','Cancelled']].map(([k,l])=>`<button class="btn g s" data-bulk="${k}">${l}</button>`).join('')}</div>`:'';
  const tabs=m=='tenders'?`<div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px">${[['all','All',cnt.all],['f','✅ Filled',cnt.f],['n','❌ Not filled',cnt.n]].map(([k,l,n])=>`<button class="btn ${tf==k?'':'g'} s" data-tf="${k}">${l} (${n})</button>`).join('')}${[['Award status','af',['Pending','Won','Lost','Cancelled']],['Authority','auf',[...AUTH,'Other']]].map(([l,v,o])=>`<select data-sel="${v}" style="width:auto"><option value="">${l}: All</option>${o.map(x=>`<option ${(v=='af'?af:auf)==x?'selected':''}>${x}</option>`).join('')}</select>`).join('')}${af||auf||tf!='all'?'<button class="btn g s" data-clr>Clear filters</button>':''}</div>`:'';
  const more=m=='tenders'&&left>0?`<p style="text-align:center;margin:12px 0"><small style="color:var(--mu)">Showing ${shown.length} of ${total}</small><br><button class="btn g" data-more="10">Show 10 more</button> <button class="btn" data-more="all">Show all (${total})</button></p>`:(m=='tenders'&&total>10?`<p style="text-align:center;margin:12px 0"><small style="color:var(--mu)">Showing all ${total}</small> <button class="btn g s" data-more="less">Show less</button></p>`:'');
  return `<div class="top"><h2>${cfg.t}</h2><input id="sq" placeholder="Search…" value="${esc(q)}">${m=='tenders'?`<button class="btn g" data-sy>↻ Sync sheet</button><button class="btn g" data-ic>⬆ Import CSV</button><input type="file" id="icf" accept=".csv" hidden><small style="color:var(--mu);flex-basis:100%">${esc(syncMsg||('Last sync: '+(db.set.last||'never')))}</small>`:''}<button class="btn g" data-ex="${m}">Export CSV</button><button class="btn" data-add="${m}">+ Add</button></div>
- ${tabs}<div class="card tw lw"><table class="lt ${m=='tenders'?'one':''}"><tr class="hd">${hd.map(h=>`<th>${esc(h)}</th>`).join('')}<th></th></tr>${shown.map(r=>`<tr>${cfg.c.map((k,i)=>['name','title','no'].includes(k)?`<td class="ttl">${cell(k,r,m)}</td>`:`<td data-l="${esc(hd[i])}"${cell(k,r,m)===''?' class="e"':''}>${cell(k,r,m)}</td>`).join('')}<td class="act">${m=='tenders'?`<button class="btn g s" data-wa="${r.id}" title="WhatsApp reminder">💬</button> <button class="btn g s" data-fn="${r.id}" title="Copy folder name">📁</button> `:''}${m=='tenders'&&r.link?`<a class="btn g s" href="${esc(r.link)}" target="_blank" rel="noopener" style="text-decoration:none" title="Open Drive folder">📂</a> `:''}${m=='tasks'?`<button class="btn g s" data-tg="${r.id}">${r.done?'Undo':'Done'}</button> `:''}${rowActs(m,r)}<button class="btn g s" data-ed="${m}|${r.id}">Edit</button> ${me.role=='admin'?`<button class="btn g s r" data-dl="${m}|${r.id}">✕</button>`:''}</td></tr>`).join('')||`<tr><td colspan="9" style="color:var(--mu)">No records yet. Click “+ Add”.</td></tr>`}</table></div>${more}`;
+ ${top}${tabs}<div class="card tw lw"><table class="lt ${m=='tenders'?'one':''}"><tr class="hd">${m=='tenders'?'<th></th>':''}${hd.map(h=>`<th>${esc(h)}</th>`).join('')}<th></th></tr>${shown.map(r=>`<tr>${m=='tenders'?`<td data-l="Select"><input type="checkbox" data-pick="${r.id}" style="width:20px;min-height:0" ${picked.has(r.id)?'checked':''}></td>`:''}${cfg.c.map((k,i)=>['name','title','no'].includes(k)?`<td class="ttl">${cell(k,r,m)}</td>`:`<td data-l="${esc(hd[i])}"${cell(k,r,m)===''?' class="e"':''}>${cell(k,r,m)}</td>`).join('')}<td class="act">${m=='tenders'?`<button class="btn g s" data-wa="${r.id}" title="WhatsApp reminder">💬</button> <button class="btn g s" data-fn="${r.id}" title="Copy folder name">📁</button> `:''}${m=='tenders'&&r.link?`<a class="btn g s" href="${esc(r.link)}" target="_blank" rel="noopener" style="text-decoration:none" title="Open Drive folder">📂</a> `:''}${m=='tasks'?`<button class="btn g s" data-tg="${r.id}">${r.done?'Undo':'Done'}</button> `:''}${rowActs(m,r)}<button class="btn g s" data-ed="${m}|${r.id}">Edit</button> ${me.role=='admin'?`<button class="btn g s r" data-dl="${m}|${r.id}">✕</button>`:''}</td></tr>`).join('')||`<tr><td colspan="12" style="color:var(--mu)">${m=='tenders'&&db.tenders.length?'No '+tab+' tenders match.':'No records yet. Click “+ Add”.'}</td></tr>`}</table></div>${more}`;
 }
 function csv(m){
  const f=E[m].f.filter(x=>x[2]!='check'||1);const L=[f.map(x=>x[1]).join(',')];
@@ -1305,6 +1317,15 @@ function draw(){
  ${more?`<div class="sheet-bg" data-closemore></div><div class="sheet">${NAV.filter(n=>MORE.includes(n[0])).map(([k,i,l])=>nb(k,i,l)).join('')}<button data-lo><i>⏻</i>Logout (${esc(me.user)})</button></div>`:''}</div>`;
  bind();
 }
+async function bulk(k,label){
+ const L=db.tenders.filter(t=>picked.has(t.id));
+ if(!L.length){alert('Tick at least one tender first.');return}
+ if(!confirm(label+' — apply to '+L.length+' tender(s)?'))return;
+ const f=['filled','nf','close'].includes(k)?'status':'award';
+ L.forEach(t=>{if(f=='status'){t.status={filled:'Submitted',nf:'Identified',close:'Closed'}[k];t.lock=1;delete t.lu}else{t.award=k;t.lockA=1;delete t.lua}});
+ picked.clear();save();draw();
+ for(const t of L)await pushSheet(t,f);
+}
 function bind(){
  const on=(sel,fn)=>R.querySelectorAll(sel).forEach(e=>e.onclick=()=>fn(e));
  on('[data-v]',e=>{view=e.dataset.v;q='';more=false;draw();scrollTo(0,0)});
@@ -1328,6 +1349,12 @@ function bind(){
  const sw=$('#sw');if(sw)sw.onclick=()=>{db.set.wa=$('#wn').value.trim();db.set.cmb=$('#wk').value.trim();db.set.prov=$('#wp').value;db.set.p1=$('#w1').value.trim();db.set.p2=$('#w2').value.trim();save();alert('Saved.');autoRemind()};
  R.querySelectorAll('[data-st]').forEach(e=>e.onchange=()=>{const t=db.tenders.find(x=>x.id==e.dataset.st);t.status=e.value;t.lock=1;delete t.lu;save();draw();pushSheet(t,'status')});
  R.querySelectorAll('[data-aw]').forEach(e=>e.onchange=()=>{const t=db.tenders.find(x=>x.id==e.dataset.aw);t.award=e.value;t.lockA=1;delete t.lua;save();draw();pushSheet(t,'award');if(e.value=='Won'&&!t.pid&&confirm('Create a project for this won tender?'))mkProject({name:t.name,client:t.client,budget:t.value,tid:t.id},t)});
+ on('[data-tab]',e=>{tab=e.dataset.tab;when='';picked.clear();tshow=10;draw()});
+ on('[data-when]',e=>{when=e.dataset.when;tshow=10;draw()});
+ const pc=()=>{const n=$('#pn');if(n)n.textContent=picked.size+' selected'};
+ R.querySelectorAll('[data-pick]').forEach(e=>e.onchange=()=>{e.checked?picked.add(e.dataset.pick):picked.delete(e.dataset.pick);pc()});
+ const pa=$('#pall');if(pa)pa.onchange=()=>{R.querySelectorAll('[data-pick]').forEach(e=>{e.checked=pa.checked;pa.checked?picked.add(e.dataset.pick):picked.delete(e.dataset.pick)});pc()};
+ on('[data-bulk]',e=>bulk(e.dataset.bulk,e.textContent));
  on('[data-clr]',()=>{tf='all';af='';auf='';tshow=10;draw()});
  R.querySelectorAll('[data-sel]').forEach(e=>e.onchange=()=>{e.dataset.sel=='af'?af=e.value:auf=e.value;tshow=10;draw()});
  on('[data-tf]',e=>{tf=e.dataset.tf;tshow=10;draw()});on('[data-more]',e=>{const v=e.dataset.more;tshow=v=='all'?1e9:v=='less'?10:tshow+10;draw()});
@@ -1381,6 +1408,8 @@ async function boot(){
  draw()}
 const poll=async()=>{if(me&&CLOUD_ON&&!dirty&&!pushing){try{if(await pull(false))redraw()}catch(e){}}};
 setInterval(()=>{if(me){syncSheet();autoRemind()}},120000);
+/* moves tenders to Closed on time without reloading */
+setInterval(()=>{if(me&&view=='tenders'&&!picked.size)redraw()},60000);
 setInterval(poll,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll()});
 window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
 boot();
