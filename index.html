@@ -221,7 +221,7 @@ const OWNER='intech engineers',PWH='d25db7d72523cba5ae349f25f4d486406dedd18aeedc
 /* Paste your Firebase values here (see setup steps). Leave empty = data stays only in this browser. */
 const CLOUD={apiKey:'AIzaSyCg-xbapyII8v_pRkQgmRT2hUfZJwlyp6A',dbUrl:'https://intech-crm-6add2-default-rtdb.firebaseio.com',email:'crm@intechengineers.app'};
 const CLOUD_ON=!!(CLOUD.apiKey&&CLOUD.dbUrl);CLOUD.dbUrl=CLOUD.dbUrl.replace(/\/+$/,'');
-const COLS=['clients','tenders','projects','tasks','quotes','invoices','logs','rates','letters'];
+const COLS=['clients','tenders','projects','tasks','quotes','invoices','logs','rates','letters','exp','vault'];
 const TCD=[
 ['Price & Taxes','GST @ 18% will be charged extra on the above rates.',1],
 ['Price & Taxes','The above rates are inclusive of GST.',0],
@@ -270,7 +270,7 @@ const TCD=[
 ['General & Legal','All data and information shared will be kept confidential.',0],
 ['General & Legal','Either party may terminate the work by giving 7 days written notice; payment for the work done up to that date shall be made.',0]
 ];
-const blank=()=>({clients:[],tenders:[],projects:[],tasks:[],quotes:[],invoices:[],logs:[],rates:[],letters:[],set:{}});
+const blank=()=>({clients:[],tenders:[],projects:[],tasks:[],quotes:[],invoices:[],logs:[],rates:[],letters:[],exp:[],vault:[],set:{}});
 function norm(o){o=Object.assign(blank(),o||{});COLS.forEach(k=>{o[k]=Array.isArray(o[k])?o[k].filter(Boolean):Object.values(o[k]||{})});
  o.set=Object.assign({wa:'',sheet:'1XFmAsJyJxvgOIkGYnM0Xy6htWByZvQD8vjB2oVz8fD0',gid:'0',logo:'',cmb:'',prov:'cmb',p1:'',p2:'',sent:{}},o.set||{});
  if(o.set.logoV!==2){o.set.logo='';o.set.logoV=2}if(!o.set.sent)o.set.sent={};
@@ -339,6 +339,8 @@ projects:{t:'Projects',f:[['name','Project name','text'],['client','Client','sel
 tasks:{t:'Tasks',f:[['title','Task','text'],['who','Assigned to','text'],['due','Due date','date'],['pri','Priority','select',['High','Medium','Low']],['done','Done','check']],c:['title','who','due','pri','done']},
 quotes:{t:'Quotations',f:[['no','Quote no.','text'],['client','Client','select',clientOpts],['item','Description','text'],['amount','Amount before tax (₹)','number'],['gst','GST %','number'],['date','Date','date'],['status','Status','select',['Draft','Sent','Accepted','Rejected','Paid']]],c:['no','client','item','amount','total','status']},
 invoices:{t:'Invoices',f:[['no','Invoice no.','text'],['client','Client','select',clientOpts],['date','Date','date'],['due','Due date','date'],['amount','Amount before tax (₹)','number'],['gst','GST %','number']],c:['no','client','date','due','total','paid','bal','pstatus']},
+exp:{t:'Completed work',f:[['name','Work name','text'],['dept','Client / Department','text'],['type','Type of work (e.g. DGPS survey)','text'],['value','Work value (₹)','number'],['start','Start date','date'],['end','Completion date','date'],['wo','Work order link (Drive)','url'],['cert','Completion certificate link (Drive)','url'],['notes','Notes','textarea']]},
+vault:{t:'Document',f:[['name','Document name','text'],['type','Type','select',['GST','PAN','Registration','Turnover certificate','DSC','ITR','MSME','Other']],['num','Number','text'],['expiry','Expiry date (blank if none)','date'],['link','File link (Drive)','url'],['notes','Notes','textarea']]},
 logs:{t:'Field work log',f:[['date','Date','date'],['project','Project','text'],['site','Site / location','text'],['team','Team','text'],['work','Work done','textarea'],['notes','Notes','textarea']],c:['date','project','site','team','work','photos']}
 };
 function cell(k,r,m){
@@ -532,7 +534,7 @@ function dash(){
  const al=dueTenders();
  return `<div class="top"><h2>Dashboard</h2></div>${hero(open)}
  ${al.length?`<h3 style="margin:0 0 8px">⏰ Tender reminders (next 2 days)</h3>`+al.map(t=>`<div class="al"><div><b>${esc(t.name)}</b><br><small>${esc(fd(t.date))} ${esc(t.time)} · ${dleft(t.date)?'in '+dleft(t.date)+' days':'<b class="bad">TODAY</b>'} · ${esc(clientName(t.client))}</small></div><button class="btn s" data-wa="${t.id}">Send on WhatsApp</button></div>`).join(''):'<div class="card" style="margin-bottom:14px">No tenders due in the next 2 days.</div>'}
- ${xDash()}<div class="grid">${stats.map(s=>`<div class="card stat"><small>${s[0]}</small><b>${s[1]}</b></div>`).join('')}</div>
+ ${growDash()}${xDash()}<div class="grid">${stats.map(s=>`<div class="card stat"><small>${s[0]}</small><b>${s[1]}</b></div>`).join('')}</div>
  <div class="row2"><div class="card"><b>Client pipeline</b>${stages.map(s=>{const n=db.clients.filter(c=>c.status==s).length;return `<div style="margin-top:8px"><small>${s} · ${n}</small><div class="bar"><i style="width:${n/mx*100}%"></i></div></div>`}).join('')}</div>
  <div class="card"><b>Overdue &amp; today’s tasks</b>${db.tasks.filter(t=>!t.done&&dleft(t.due)!=null&&dleft(t.due)<=0).map(t=>`<p style="margin:6px 0">• ${esc(t.title)} <small class="${dleft(t.due)<0?'bad':'wa'}">${esc(fd(t.due))}</small></p>`).join('')||'<p style="color:var(--mu)">Nothing overdue.</p>'}</div></div>`;
 }
@@ -1305,14 +1307,70 @@ function lBind(){
 
 async function qDocx(x){if(typeof x!='object')x=db.quotes.find(a=>a.id==x)||db.invoices.find(a=>a.id==x);if(!x)return;try{dlBlob(await quoteDocx(x),fname((x.k=='i'?'Invoice ':'Quotation ')+(x.no||''),'docx'))}catch(e){alert('Could not build the Word file: '+(e.message||e))}}
 
-const NAV=[['dash','🧭','Dashboard'],['files','📁','Files'],['clients','👷','Clients'],['tenders','📐','Tenders'],['ai','🛰','AI Assistant'],['projects','🏗','Projects'],['civil','📏','Civil toolkit'],['letters','✉️','Letters'],['quotes','🧾','Quotations'],['invoices','💰','Invoices'],['logs','📍','Field log'],['reports','📊','Reports'],['tasks','🦺','Tasks'],['team','⚙','Settings']];
+/* ===== Growth tools: bid history, follow-ups, experience library, document vault ===== */
+const url=u=>/^https?:\/\//i.test(u||'')?`<a href="${esc(u)}" target="_blank" rel="noopener">Open</a>`:'';
+const tbl=(h,rows)=>`<div class="card tw"><table style="min-width:0"><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>${rows.join('')||`<tr><td colspan="${h.length}" style="color:var(--mu)">Nothing here yet.</td></tr>`}</table></div>`;
+const tr=a=>`<tr>${a.map(x=>`<td>${x}</td>`).join('')}</tr>`;
+const acts=(m,id)=>`<button class="btn g s" data-ed="${m}|${id}">Edit</button> <button class="btn g s r" data-dl="${m}|${id}">✕</button>`;
+const gap=t=>nz(t.ourbid)&&nz(t.l1)?(nz(t.ourbid)-nz(t.l1))/nz(t.l1)*100:null;
+function bidsView(){
+ const L=db.tenders.filter(t=>nz(t.ourbid)||nz(t.l1)||(isClosed(t)&&t.status=='Submitted')||['Won','Lost'].includes(t.award)).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+ const A={};L.forEach(t=>{const o=A[authOf(t)]=A[authOf(t)]||{n:0,w:0,l:0,g:[]};o.n++;if(t.award=='Won')o.w++;if(t.award=='Lost'){o.l++;const g=gap(t);if(g!=null)o.g.push(g)}});
+ return `<div class="top"><h2>Bid history</h2></div><h3>Where you lose on price</h3>`+tbl(['Department','Bids','Won','Lost','Avg. above L1 when lost'],Object.entries(A).map(([k,o])=>tr([esc(k),o.n,o.w,o.l,o.g.length?(o.g.reduce((a,b)=>a+b,0)/o.g.length).toFixed(1)+'%':'—'])))+
+ `<h3>Tenders</h3>`+tbl(['Date','Tender','Our price','L1 price','Winner','Difference','Result',''],L.map(t=>{const g=gap(t);return tr([esc(fd(t.date)),esc(t.name),t.ourbid?inr(t.ourbid):'—',t.l1?inr(t.l1):'—',esc(t.winner||'—'),g==null?'—':(g>0?'+':'')+g.toFixed(1)+'%',esc(t.award||'Pending'),`<button class="btn g s" data-bid="${t.id}">Enter prices</button>`])}));
+}
+function bidForm(id){
+ const t=db.tenders.find(x=>x.id==id);
+ D.innerHTML=`<h3 style="margin:0">${esc(t.name)}</h3><label>Our quoted price (₹)</label><input id="b1" type="number" value="${esc(t.ourbid||'')}"><label>Winning (L1) price (₹)</label><input id="b2" type="number" value="${esc(t.l1||'')}"><label>Winner</label><input id="b3" value="${esc(t.winner||'')}"><label>Result</label><select id="b4">${['Pending','Won','Lost','Cancelled'].map(x=>`<option ${(t.award||'Pending')==x?'selected':''}>${x}</option>`).join('')}</select><p><button class="btn g" id="cx">Cancel</button> <button class="btn" id="sv">Save</button></p>`;
+ D.showModal();$('#cx').onclick=()=>D.close();
+ $('#sv').onclick=()=>{const a=$('#b4').value,ch=a!=(t.award||'Pending');Object.assign(t,{ourbid:$('#b1').value,l1:$('#b2').value,winner:$('#b3').value.trim()});if(ch){t.award=a;t.lockA=1;delete t.lua}save();D.close();draw();if(ch)pushSheet(t,'award')};
+}
+const nfList=()=>[...db.clients.filter(c=>!['Active','Inactive'].includes(c.status)).map(c=>({m:'clients',r:c,who:c.name,what:c.status||'Lead',c})),
+ ...db.quotes.filter(x=>x.status=='Sent').map(x=>({m:'quotes',r:x,who:clientName(x.client),what:'Quotation '+(x.no||''),c:db.clients.find(c=>c.id==x.client)}))];
+const nfDue=()=>nfList().filter(f=>f.r.nfu&&dleft(f.r.nfu)<=0);
+function nfView(){
+ const L=nfList().sort((a,b)=>String(a.r.nfu||'9').localeCompare(String(b.r.nfu||'9')));
+ return `<div class="top"><h2>Follow-ups</h2></div><p style="color:var(--mu)">Open leads and sent quotations. After you call or message, tap +3 or +7 days.</p>`+tbl(['Name','About','Next follow-up',''],L.map(f=>{const k=f.m+'|'+f.r.id,d=f.r.nfu?dleft(f.r.nfu):null;return tr([esc(f.who),esc(f.what),`<input type="date" data-nf="${k}" value="${esc(f.r.nfu||'')}" style="width:auto">${d!=null&&d<=0?` <b class="bad">${d?'Overdue':'Today'}</b>`:''}`,`<button class="btn s" data-nw="${k}">💬 WhatsApp</button> <button class="btn g s" data-np="${k}|3">+3 days</button> <button class="btn g s" data-np="${k}|7">+7 days</button>`])}));
+}
+function nfSend(k){
+ const f=nfList().find(f=>f.m+'|'+f.r.id==k),ph=String(f.c&&f.c.phone||'').replace(/\D/g,'');
+ if(!ph){alert('Add a phone number for this client first.');return}
+ const msg=`Dear ${f.c.contact||f.c.name},\n\n${f.m=='quotes'?`This is a follow-up on our quotation ${f.r.no||''}. Please let us know if you need any clarification.`:'Following up on our discussion about your survey requirement. Please let us know a convenient time to talk.'}\n\nRegards,\nIntech Engineers`;
+ window.open('https://wa.me/'+(ph.length==10?'91':'')+ph+'?text='+encodeURIComponent(msg),'_blank');
+}
+let xq='',xv='',xy='';
+function expView(){
+ const from=xy?new Date(today().getFullYear()-+xy,today().getMonth(),today().getDate()):null;
+ const L=db.exp.filter(e=>(!xq||[e.name,e.dept,e.type,e.notes].join(' ').toLowerCase().includes(xq.toLowerCase()))&&(!xv||nz(e.value)>=+xv)&&(!from||(e.end&&new Date(e.end)>=from))).sort((a,b)=>String(b.end||'').localeCompare(String(a.end||'')));
+ return `<div class="top"><h2>Experience library</h2><button class="btn" data-add="exp">+ Add</button></div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><input data-xf="q" placeholder="Work type / department" value="${esc(xq)}" style="width:auto"><input data-xf="v" type="number" placeholder="Minimum value ₹" value="${esc(xv)}" style="width:auto"><select data-xf="y" style="width:auto">${[['','Any year'],['3','Completed in last 3 years'],['5','Last 5 years'],['7','Last 7 years']].map(([a,b])=>`<option value="${a}" ${xy==a?'selected':''}>${b}</option>`).join('')}</select></div><p><b>${L.length}</b> matching work(s), total ${inr(L.reduce((s,e)=>s+nz(e.value),0))}</p>`+
+ tbl(['Work','Department','Type','Value','Completed','Work order','Certificate',''],L.map(e=>tr([esc(e.name),esc(e.dept||''),esc(e.type||''),inr(e.value),esc(fd(e.end)),url(e.wo),url(e.cert),acts('exp',e.id)])));
+}
+const expiring=()=>db.vault.filter(v=>v.expiry&&dleft(v.expiry)<=30);
+function vaultView(){
+ const L=db.vault.slice().sort((a,b)=>String(a.expiry||'9').localeCompare(String(b.expiry||'9')));
+ return `<div class="top"><h2>Document vault</h2><button class="btn" data-add="vault">+ Add</button></div>`+tbl(['Document','Type','Number','Expiry','Status','File',''],L.map(v=>{const d=v.expiry?dleft(v.expiry):null;return tr([esc(v.name),esc(v.type||''),esc(v.num||''),esc(fd(v.expiry)),d==null?'No expiry':d<0?'<b class="bad">Expired</b>':d<=30?`<b class="wa">${d} days left</b>`:'<span class="ok">Valid</span>',url(v.link),acts('vault',v.id)])}));
+}
+const GROW={bids:bidsView,nf:nfView,exp:expView,vault:vaultView};
+function growDash(){
+ const f=nfDue(),v=expiring();
+ return (f.length?`<div class="al"><div><b>${f.length} follow-up(s) due:</b> ${f.map(x=>esc(x.who)).join(', ')}</div><button class="btn s" data-v="nf">Open</button></div>`:'')+(v.length?`<div class="al"><div><b>Documents expired or expiring:</b> ${v.map(x=>esc(x.name)+' ('+esc(fd(x.expiry))+')').join(', ')}</div><button class="btn s" data-v="vault">Open</button></div>`:'');
+}
+function growBind(on){
+ const rec=k=>{const[m,id]=k.split('|');return db[m].find(x=>x.id==id)};
+ on('[data-bid]',e=>bidForm(e.dataset.bid));on('[data-nw]',e=>nfSend(e.dataset.nw));
+ on('[data-np]',e=>{const a=e.dataset.np.split('|'),d=new Date();d.setDate(d.getDate()+ +a[2]);rec(e.dataset.np).nfu=d.toLocaleDateString('en-CA');save();draw()});
+ R.querySelectorAll('[data-nf]').forEach(e=>e.onchange=()=>{rec(e.dataset.nf).nfu=e.value;save();draw()});
+ R.querySelectorAll('[data-xf]').forEach(e=>e.onchange=()=>{const k=e.dataset.xf;k=='q'?xq=e.value:k=='v'?xv=e.value:xy=e.value;draw()});
+}
+
+const NAV=[['dash','🧭','Dashboard'],['files','📁','Files'],['clients','👷','Clients'],['tenders','📐','Tenders'],['ai','🛰','AI Assistant'],['projects','🏗','Projects'],['civil','📏','Civil toolkit'],['letters','✉️','Letters'],['quotes','🧾','Quotations'],['invoices','💰','Invoices'],['logs','📍','Field log'],['reports','📊','Reports'],['bids','🏷','Bid history'],['nf','📞','Follow-ups'],['exp','🏅','Experience'],['vault','🗄','Document vault'],['tasks','🦺','Tasks'],['team','⚙','Settings']];
 const TABS=['dash','tenders','clients','tasks'],MORE=NAV.map(n=>n[0]).filter(k=>!TABS.includes(k));
 function draw(){
  if(!me)return loginView();if(emp()&&!EMPV.includes(view))view='dash';if(!synced){synced=1;syncSheet();setTimeout(()=>{autoRemind();remindPopup()},4000)}
  const nb=(k,i,l,c)=>`<button data-v="${k}" class="${view==k?'on':''}"><i>${i}</i>${c?'':l}${c?`<span>${l}</span>`:''}</button>`;
  R.innerHTML=`<div id="app"><nav class="side"><div class="brand">${logo(44)}</div>${navList().map(([k,i,l])=>nb(k,i,l)).join('')}<div class="sp"></div><button data-th><i>🌓</i>Theme</button><button data-lo><i>⏻</i><span>Logout <small>(${esc(me.user)})</small></span></button></nav>
  <header class="mbar">${logo(34)}<button class="btn" data-th aria-label="Switch theme">🌓</button></header>
- <main>${banner()}${view=='dash'?(emp()?empDash():dash()):view=='team'?team()+empCard():view=='ai'?ai():view=='letters'?lettersView():view=='quotes'?quotesView():view=='invoices'?invView():view=='reports'?reports():view=='civil'?civView():view=='files'?filesView():listView(view)}</main>
+ <main>${banner()}${view=='dash'?(emp()?empDash():dash()):view=='team'?team()+empCard():view=='ai'?ai():view=='letters'?lettersView():view=='quotes'?quotesView():view=='invoices'?invView():view=='reports'?reports():view=='civil'?civView():view=='files'?filesView():GROW[view]?GROW[view]():listView(view)}</main>
  <div class="tabs${emp()?' emp':''}">${(emp()?EMPV:TABS).map(k=>NAV.find(n=>n[0]==k)).map(([k,i,l])=>nb(k,i,l,1)).join('')}${emp()?'':`<button data-moremenu class="${MORE.includes(view)||more?'on':''}"><i>☰</i><span>More</span></button>`}</div>
  ${more?`<div class="sheet-bg" data-closemore></div><div class="sheet">${NAV.filter(n=>MORE.includes(n[0])).map(([k,i,l])=>nb(k,i,l)).join('')}<button data-lo><i>⏻</i>Logout (${esc(me.user)})</button></div>`:''}</div>`;
  bind();
@@ -1328,6 +1386,7 @@ async function bulk(k,label){
 }
 function bind(){
  const on=(sel,fn)=>R.querySelectorAll(sel).forEach(e=>e.onclick=()=>fn(e));
+ growBind(on);
  on('[data-v]',e=>{view=e.dataset.v;q='';more=false;draw();scrollTo(0,0)});
  on('[data-moremenu]',()=>{more=!more;draw()});on('[data-closemore]',()=>{more=false;draw()});
  on('[data-add]',e=>{const m=e.dataset.add;m=='quotes'?qNew():m=='invoices'?qNew('i'):m=='logs'?logForm():openForm(m)});
