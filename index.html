@@ -930,6 +930,10 @@ const XB=CLOUD.dbUrl+'/xfer',meId=()=>emp()?me.user:'owner',who_=x=>x=='owner'?'
 xic=n=>({dwg:'📐',dxf:'📐',pdf:'📄',xls:'📊',xlsx:'📊',csv:'📊',doc:'📝',docx:'📝',jpg:'🖼',jpeg:'🖼',png:'🖼',zip:'🗜',rar:'🗜'}[(String(n).split('.').pop()||'').toLowerCase()]||'📎'),
 xsz=b=>b>1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB',okurl=u=>/^https?:\/\//i.test(u||'');
 let xf={items:[],tab:'in',re:null,t:0,err:''};
+const AWS_API='https://db0v9u8vj9.execute-api.ap-south-1.amazonaws.com/file';
+const s3Sign=async b=>jf(AWS_API,{method:'POST',headers:{Authorization:'Bearer '+await token(),'Content-Type':'application/json'},body:JSON.stringify(b)});
+async function s3Upload(f){const {url,key}=await s3Sign({action:'upload',name:f.name});const r=await fetch(url,{method:'PUT',body:f});if(!r.ok)throw new Error('upload failed (HTTP '+r.status+')');return key}
+async function s3Blob(key){const {url}=await s3Sign({action:'download',key});const r=await fetch(url);if(!r.ok)throw new Error('download failed (HTTP '+r.status+')');return r.blob()}
 const xu=async p=>`${XB}/${p}.json?auth=${await token()}`;
 async function xLoad(){try{const j=await jf(await xu('items'));xf.items=Object.values(j||{}).filter(Boolean).sort((a,b)=>b.ts-a.ts);xf.err=''}catch(e){xf.err='Could not load files ('+e.message+'). Check that the Firebase rules were updated.'}}
 const xBadge=()=>{const n=xf.items.filter(i=>i.to==meId()&&i.st!='done').length;R.querySelectorAll('[data-v="files"]').forEach(b=>{const o=b.querySelector('.nbd');if(o)o.remove();if(n){const e=document.createElement('em');e.className='nbd';e.textContent=n;b.appendChild(e)}})};
@@ -939,18 +943,18 @@ const filesView=()=>{
  const opts=(emp()?['owner']:[]).concat([1,2,3,4,5].map(n=>'emp'+n)).filter(x=>x!=meId());
  return `<div class="top"><h2>Files</h2><small style="color:var(--mu)">Send CAD, PDF and other files for changes</small></div>
  <div class="card" id="xform"><b>Send a file</b><label>Send to</label><select id="xto">${opts.map(x=>`<option value="${x}">${who_(x)}</option>`).join('')}</select>
- <label>Files (DWG, DXF, PDF, Excel, photos, ZIP, up to 10 MB each)</label><input type="file" id="xfi" multiple>
+ <label>Files (DWG, DXF, PDF, Excel, photos, ZIP, up to 100 MB each)</label><input type="file" id="xfi" multiple>
  <label>Or paste a Drive link (for bigger files)</label><input id="xlk" placeholder="https://drive.google.com/…">
  <label>What should they do?</label><textarea id="xno" rows="3" placeholder="Example: Update the boundary line in the DWG and send it back"></textarea>
  <div id="xre"></div><div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap"><button class="btn" id="xsend">Send</button><span class="mu" id="xmsg"></span></div></div>
  <div style="display:flex;gap:8px;margin:14px 0 8px"><button class="btn s" data-xt="in">Inbox</button><button class="btn s" data-xt="out">Sent</button></div><div id="xl"></div>
- <p class="mu">Delete files when the work is finished to save database space.</p>`};
+ <p class="mu">Delete files when the work is finished to keep this list tidy.</p>`};
 function xPaint(){
  const l=$('#xl');if(!l)return;const m=meId(),A=xf.items.filter(i=>xf.tab=='in'?i.to==m:i.from==m);
  R.querySelectorAll('[data-xt]').forEach(b=>b.className='btn s'+(b.dataset.xt==xf.tab?'':' g'));
  l.innerHTML=(xf.err?`<p class="bad">${esc(xf.err)}</p>`:'')+(A.map(i=>{const re=i.re&&xf.items.find(x=>x.id==i.re);return `<div class="card xi" style="margin-bottom:10px"><div class="xh"><span class="xic">${i.nofile?'💬':xic(i.name)}</span><div><b>${esc(i.name||'Message')}</b><small>${i.nofile?'':xsz(i.size)+', '}${xf.tab=='in'?'from '+esc(who_(i.from)):'to '+esc(who_(i.to))}, ${esc(new Date(i.ts).toLocaleString('en-IN'))}</small></div><span class="tag ${i.st=='done'?'s-completed':'s-high'}">${i.st=='done'?'Done':'New'}</span></div>${re?`<small class="mu">Reply to: ${esc(re.name||'message')}</small>`:''}${i.note?`<p style="margin:8px 0">${esc(i.note)}</p>`:''}<div class="xa">${i.nofile?'':`<button class="btn s" data-xd="${i.id}">Download</button>`}${okurl(i.link)?`<a class="btn g s" href="${esc(i.link)}" target="_blank" rel="noopener">Open link</a>`:''}${xf.tab=='in'?`<button class="btn g s" data-xr="${i.id}">Reply with updated file</button>${i.st=='done'?'':`<button class="btn g s" data-xk="${i.id}">Mark done</button>`}`:''}<button class="btn g s r" data-xx="${i.id}">Delete</button></div></div>`}).join('')||`<p class="mu">${xf.tab=='in'?'Nothing received yet.':'Nothing sent yet.'}</p>`);
  const on=(q,fn)=>l.querySelectorAll(q).forEach(e=>e.onclick=()=>fn(e)),it=e=>xf.items.find(x=>x.id==e);
- on('[data-xd]',async e=>{const i=it(e.dataset.xd);try{toast('Preparing '+i.name+'…');const d=await jf(await xu('data/'+i.id));if(!d)throw new Error('file not found');const b=await (await fetch(d)).blob(),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=i.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}catch(x){toast('Download failed: '+x.message,1)}});
+ on('[data-xd]',async e=>{const i=it(e.dataset.xd);try{toast('Preparing '+i.name+'…');let b;if(i.s3)b=await s3Blob(i.s3);else{const d=await jf(await xu('data/'+i.id));if(!d)throw new Error('file not found');b=await (await fetch(d)).blob()}const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=i.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}catch(x){toast('Download failed: '+x.message,1)}});
  on('[data-xr]',e=>{const i=it(e.dataset.xr);xf.re=i.id;const t=$('#xto');if(t&&[...t.options].some(o=>o.value==i.from))t.value=i.from;$('#xre').innerHTML=`<div class="al" style="margin-top:10px"><div>Replying to <b>${esc(i.name||'message')}</b>. The original is marked done when you send.</div><button class="btn g s" id="xrx">Cancel</button></div>`;$('#xrx').onclick=()=>{xf.re=null;$('#xre').innerHTML=''};$('#xform').scrollIntoView({behavior:'smooth'})});
  on('[data-xk]',async e=>{const i=it(e.dataset.xk);try{await jf(await xu('items/'+i.id+'/st'),{method:'PUT',body:'"done"'});i.st='done';xPaint()}catch(x){toast('Could not update: '+x.message,1)}});
  on('[data-xx]',async e=>{const i=it(e.dataset.xx);if(!confirm('Delete "'+(i.name||'message')+'" for everyone?'))return;try{await jf(await xu('items/'+i.id),{method:'DELETE'});await jf(await xu('data/'+i.id),{method:'DELETE'});xf.items=xf.items.filter(x=>x.id!=i.id);xPaint()}catch(x){toast('Could not delete: '+x.message,1)}});
@@ -964,7 +968,7 @@ function xBindF(){
   const to=$('#xto').value,fs=[...$('#xfi').files],note=$('#xno').value.trim(),m=$('#xmsg');let lk=$('#xlk').value.trim();
   if(lk&&!/^https?:\/\//i.test(lk))lk='https://'+lk;
   if(!to||(!fs.length&&!lk&&!note)){m.textContent='Choose a file, paste a link or write a note.';return}
-  const big=fs.find(f=>f.size>10485760);if(big){m.textContent=big.name+' is over 10 MB. Upload it to Google Drive and paste the link instead.';return}
+  const big=fs.find(f=>f.size>104857600);if(big){m.textContent=big.name+' is over 100 MB. Upload it to Google Drive and paste the link instead.';return}
   sd.disabled=true;
   try{
    const base={from:meId(),to,note,ts:Date.now(),st:'new'};if(xf.re)base.re=xf.re;
@@ -972,8 +976,7 @@ function xBindF(){
    for(let n=0;n<list.length;n++){
     const f=list[n],id=Date.now().toString(36)+uid(),it={...base,id,link:n?'':lk};
     if(f){m.textContent='Uploading '+(n+1)+' of '+list.length+'…';
-     const d=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=()=>no(new Error('could not read '+f.name));r.readAsDataURL(f)});
-     await jf(await xu('data/'+id),{method:'PUT',body:JSON.stringify(d)});Object.assign(it,{name:f.name,size:f.size})}
+     const key=await s3Upload(f);Object.assign(it,{name:f.name,size:f.size,s3:key})}
     else{it.nofile=1;it.name=lk?'Link':'Message'}
     await jf(await xu('items/'+id),{method:'PUT',body:JSON.stringify(it)})}
    if(xf.re){const p=xf.items.find(x=>x.id==xf.re);if(p&&p.st!='done')await jf(await xu('items/'+p.id+'/st'),{method:'PUT',body:'"done"'});xf.re=null}
