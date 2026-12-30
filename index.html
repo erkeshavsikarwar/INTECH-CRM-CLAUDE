@@ -280,7 +280,7 @@ function norm(o){o=Object.assign(blank(),o||{});COLS.forEach(k=>{o[k]=Array.isAr
 db=norm(db);
 let base=0,dirty=false,pushing=false,pend=0,cloudMsg='',loginMsg='',fails=0,lock=0;
 let sess=null;try{sess=JSON.parse(sessionStorage.getItem('intech_sess'))}catch(e){}
-let me=sess&&sess.u==OWNER&&(CLOUD_ON?sess.refreshToken:sess.t==PWH)?{user:OWNER,role:'admin',name:'Intech Engineers'}:(sess&&sess.role=='emp'&&CLOUD_ON&&/^emp[1-5]$/.test(sess.u)&&sess.refreshToken?{user:sess.u,role:'emp',name:sess.u}:null);
+let me=sess&&sess.u==OWNER&&(CLOUD_ON?sess.refreshToken:sess.t==PWH)?{user:OWNER,role:'admin',name:'Intech Engineers'}:(sess&&sess.role=='emp'&&CLOUD_ON&&/^(office1|emp[2-5])$/.test(sess.u)&&sess.refreshToken?{user:sess.u,role:'emp',name:sess.u}:null);
 const jf=async(u,o)=>{const r=await fetch(u,o),j=await r.json().catch(()=>null);if(!r.ok)throw new Error((j&&j.error&&(j.error.message||j.error))||('HTTP '+r.status));return j};
 async function token(){
  if(!sess)throw new Error('not signed in');
@@ -971,9 +971,9 @@ function empDash(){
  return `<div class="top"><h2>Dashboard</h2></div><div class="hero">${SKY}<div class="ht"><h3>Welcome, ${esc(me.user)}</h3><p>${t.length} open ${t.length==1?'task':'tasks'}, ${od.length} overdue</p></div><div class="chn"></div></div>
  <div class="grid"><div class="card stat"><small>Open tasks</small><b>${t.length}</b></div><div class="card stat"><small>Overdue tasks</small><b>${od.length}</b></div><div class="card stat"><small>Field logs</small><b>${db.logs.length}</b></div></div>
  <div class="card"><b>Next tasks</b>${L.map(x=>`<p style="margin:8px 0">• ${esc(x.title)} <small class="${dleft(x.due)<0?'bad':''}">${esc(fd(x.due))}${x.who?' · '+esc(x.who):''}</small></p>`).join('')||'<p style="color:var(--mu)">No open tasks.</p>'}</div>`}
-const rulesTxt=()=>{const E_="auth.token.email.matches(/^emp[1-5]@intechengineers\\.app$/)",O="auth.token.email==='"+CLOUD.email+"'",e={'.read':E_,'.write':E_};return JSON.stringify({rules:{'.read':O,'.write':O,crm:{tasks:e,logs:e,sites:{'.read':E_},_ts:e},xfer:e}},null,2)};
-const empCard=()=>`<div class="card" style="margin-top:12px"><b>Employee logins</b><p class="mu">Employees use the Employee tab on the login screen with the usernames <b>emp1, emp2, emp3, emp4, emp5</b>. They only see Dashboard, Files, Tasks, Field log and Civil toolkit. They never see tenders, clients, costs, quotations or invoices.</p>
-<p class="mu"><b>One-time setup in Firebase:</b> (1) Authentication → Users → Add user: emp1@intechengineers.app to emp5@intechengineers.app, each with its own password. (2) Realtime Database → Rules → replace with the rules below → Publish. (3) Give each employee their username and password.</p>
+const rulesTxt=()=>{const E_="auth.token.email.matches(/^(office1|emp[2-5])@intechengineers\\.app$/)",O="auth.token.email==='"+CLOUD.email+"'",e={'.read':E_,'.write':E_};return JSON.stringify({rules:{'.read':O,'.write':O,crm:{tasks:e,logs:e,sites:{'.read':E_},_ts:e},xfer:e}},null,2)};
+const empCard=()=>`<div class="card" style="margin-top:12px"><b>Employee logins</b><p class="mu">Employees use the Employee tab on the login screen with the usernames <b>office1, emp2, emp3, emp4, emp5</b>. They only see Dashboard, Files, Tasks, Field log and Civil toolkit. They never see tenders, clients, costs, quotations or invoices.</p>
+<p class="mu"><b>One-time setup in Firebase:</b> (1) Authentication → Users → Add user: office1@intechengineers.app and emp2@intechengineers.app to emp5@intechengineers.app, each with its own password. (2) Realtime Database → Rules → replace with the rules below → Publish. (3) Give each employee their username and password.</p>
 <textarea id="rul" rows="12" readonly style="font-family:ui-monospace,Menlo,monospace;font-size:12px">${esc(rulesTxt())}</textarea><p><button class="btn" onclick="navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('rul').value).then(()=>toast('Rules copied'))">Copy rules</button></p></div>`;
 
 const XB=CLOUD.dbUrl+'/xfer',meId=()=>emp()?me.user:'owner',who_=x=>x=='owner'?'Owner':x,
@@ -990,10 +990,10 @@ const xBadge=()=>{const n=xf.items.filter(i=>i.to==meId()&&i.st!='done').length;
 function xPoll(){if(!CLOUD_ON||!me||Date.now()-xf.t<15000)return;xf.t=Date.now();xLoad().then(()=>{xBadge();xPaint()})}
 const filesView=()=>{
  if(!CLOUD_ON)return `<div class="top"><h2>Files</h2></div><div class="card">File transfer needs the cloud database to be connected.</div>`;
- const opts=(emp()?['owner']:[]).concat([1,2,3,4,5].map(n=>'emp'+n)).filter(x=>x!=meId());
+ const opts=(emp()?['owner']:[]).concat(['office1','emp2','emp3','emp4','emp5']).filter(x=>x!=meId());
  return `<div class="top"><h2>Files</h2><small style="color:var(--mu)">Send CAD, PDF and other files for changes</small></div>
  <div class="card" id="xform"><b>Send a file</b><label>Send to</label><select id="xto">${opts.map(x=>`<option value="${x}">${who_(x)}</option>`).join('')}</select>
- <label>Files (DWG, DXF, PDF, Excel, photos, ZIP, up to 10 MB each)</label><input type="file" id="xfi" multiple>
+ <label>Files (DWG, DXF, PDF, Excel, photos, ZIP, up to 100 MB each)</label><input type="file" id="xfi" multiple>
  <label>Or paste a Drive link (for bigger files)</label><input id="xlk" placeholder="https://drive.google.com/…">
  <label>What should they do?</label><textarea id="xno" rows="3" placeholder="Example: Update the boundary line in the DWG and send it back"></textarea>
  <div id="xre"></div><div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap"><button class="btn" id="xsend">Send</button><span class="mu" id="xmsg"></span></div></div>
@@ -1018,7 +1018,7 @@ function xBindF(){
   const to=$('#xto').value,fs=[...$('#xfi').files],note=$('#xno').value.trim(),m=$('#xmsg');let lk=$('#xlk').value.trim();
   if(lk&&!/^https?:\/\//i.test(lk))lk='https://'+lk;
   if(!to||(!fs.length&&!lk&&!note)){m.textContent='Choose a file, paste a link or write a note.';return}
-  const big=fs.find(f=>f.size>104857600);if(big){m.textContent=big.name+' is over 10 MB. Upload it to Google Drive and paste the link instead.';return}
+  const big=fs.find(f=>f.size>104857600);if(big){m.textContent=big.name+' is over 100 MB. Upload it to Google Drive and paste the link instead.';return}
   sd.disabled=true;
   try{
    const base={from:meId(),to,note,ts:Date.now(),st:'new'};if(xf.re)base.re=xf.re;
@@ -1490,7 +1490,7 @@ function bind(){
  if(view=='letters')lBind();if(view=='quotes'||view=='invoices')qBind();if(view=='civil')civBind();if(view=='files')xBindF();xBadge();xPoll();xBind();
 }
 function loginView(){
- R.innerHTML=`<div id="login"><div class="card lg"><div class="lgw">${logo(54)}</div><h1>Intech Engineers</h1><p>Land survey and civil works control room</p><div class="lgt"><button data-lr="o" class="${lrole=='o'?'on':''}">Owner</button><button data-lr="e" class="${lrole=='e'?'on':''}">Employee</button></div><label>Username</label><input id="u" autocomplete="username" autocapitalize="none" placeholder="${lrole=='e'?'emp1 to emp5':''}"><label>Password</label><input id="p" type="password" autocomplete="current-password"><div class="err" id="e">${esc(loginMsg)}</div><button class="btn" id="go" style="width:100%">Sign in</button></div></div>`;loginMsg='';R.querySelectorAll('[data-lr]').forEach(b=>b.onclick=()=>{lrole=b.dataset.lr;loginView()});
+ R.innerHTML=`<div id="login"><div class="card lg"><div class="lgw">${logo(54)}</div><h1>Intech Engineers</h1><p>Land survey and civil works control room</p><div class="lgt"><button data-lr="o" class="${lrole=='o'?'on':''}">Owner</button><button data-lr="e" class="${lrole=='e'?'on':''}">Employee</button></div><label>Username</label><input id="u" autocomplete="username" autocapitalize="none" placeholder="${lrole=='e'?'office1, emp2 to emp5':''}"><label>Password</label><input id="p" type="password" autocomplete="current-password"><div class="err" id="e">${esc(loginMsg)}</div><button class="btn" id="go" style="width:100%">Sign in</button></div></div>`;loginMsg='';R.querySelectorAll('[data-lr]').forEach(b=>b.onclick=()=>{lrole=b.dataset.lr;loginView()});
  const go=async()=>{
   const e=$('#e'),b=$('#go'),u=$('#u').value.trim().toLowerCase().replace(/\s+/g,' '),p=$('#p').value;
   if(Date.now()<lock){e.textContent='Too many attempts. Wait '+Math.ceil((lock-Date.now())/1000)+' seconds.';return}
@@ -1500,7 +1500,7 @@ function loginView(){
   const bad=m=>{fails++;if(fails>=5){lock=Date.now()+30000;fails=0}e.textContent=m||'Wrong username or password.';b.disabled=false};
   try{
    if(lrole=='e'){
-    const em=u.replace(/ /g,'');if(!CLOUD_ON||!/^emp[1-5]$/.test(em))return bad();
+    const em=u.replace(/ /g,'');if(!CLOUD_ON||!/^(office1|emp[2-5])$/.test(em))return bad();
     let j;try{j=await jf('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+CLOUD.apiKey,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:em+'@intechengineers.app',password:p,returnSecureToken:true})})}
     catch(x){return /INVALID_PASSWORD|INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND/.test(x.message)?bad():(e.textContent='Cloud login error: '+x.message,void(b.disabled=false))}
     sess={u:em,role:'emp',idToken:j.idToken,refreshToken:j.refreshToken,exp:Date.now()+(+j.expiresIn)*1000};
