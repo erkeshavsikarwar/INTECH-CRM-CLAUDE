@@ -993,7 +993,7 @@ const filesView=()=>{
  const opts=(emp()?['owner']:[]).concat([1,2,3,4,5].map(n=>'emp'+n)).filter(x=>x!=meId());
  return `<div class="top"><h2>Files</h2><small style="color:var(--mu)">Send CAD, PDF and other files for changes</small></div>
  <div class="card" id="xform"><b>Send a file</b><label>Send to</label><select id="xto">${opts.map(x=>`<option value="${x}">${who_(x)}</option>`).join('')}</select>
- <label>Files (DWG, DXF, PDF, Excel, photos, ZIP, up to 100 MB each)</label><input type="file" id="xfi" multiple>
+ <label>Files (DWG, DXF, PDF, Excel, photos, ZIP, up to 10 MB each)</label><input type="file" id="xfi" multiple>
  <label>Or paste a Drive link (for bigger files)</label><input id="xlk" placeholder="https://drive.google.com/…">
  <label>What should they do?</label><textarea id="xno" rows="3" placeholder="Example: Update the boundary line in the DWG and send it back"></textarea>
  <div id="xre"></div><div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap"><button class="btn" id="xsend">Send</button><span class="mu" id="xmsg"></span></div></div>
@@ -1018,7 +1018,7 @@ function xBindF(){
   const to=$('#xto').value,fs=[...$('#xfi').files],note=$('#xno').value.trim(),m=$('#xmsg');let lk=$('#xlk').value.trim();
   if(lk&&!/^https?:\/\//i.test(lk))lk='https://'+lk;
   if(!to||(!fs.length&&!lk&&!note)){m.textContent='Choose a file, paste a link or write a note.';return}
-  const big=fs.find(f=>f.size>104857600);if(big){m.textContent=big.name+' is over 100 MB. Upload it to Google Drive and paste the link instead.';return}
+  const big=fs.find(f=>f.size>104857600);if(big){m.textContent=big.name+' is over 10 MB. Upload it to Google Drive and paste the link instead.';return}
   sd.disabled=true;
   try{
    const base={from:meId(),to,note,ts:Date.now(),st:'new'};if(xf.re)base.re=xf.re;
