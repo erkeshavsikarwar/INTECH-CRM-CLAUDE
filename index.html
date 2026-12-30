@@ -279,8 +279,13 @@ function norm(o){o=Object.assign(blank(),o||{});COLS.forEach(k=>{o[k]=Array.isAr
  delete o.users;return o}
 db=norm(db);
 let base=0,dirty=false,pushing=false,pend=0,cloudMsg='',loginMsg='',fails=0,lock=0;
+const onPhone=()=>/Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1)||(matchMedia('(pointer:coarse)').matches&&!matchMedia('(any-pointer:fine)').matches);
+const OFFICE_IPS=['103.77.40.176'];
+const officeNet=async()=>OFFICE_IPS.includes((await (await fetch('https://api.ipify.org?format=json',{cache:'no-store'})).json()).ip);
+async function officeGuard(){if(!me||me.role!='emp')return;try{if(await officeNet())return}catch(e){return}sessionStorage.removeItem('intech_sess');location.reload()}
+setTimeout(officeGuard,0);setInterval(officeGuard,120000);
 let sess=null;try{sess=JSON.parse(sessionStorage.getItem('intech_sess'))}catch(e){}
-let me=sess&&sess.u==OWNER&&(CLOUD_ON?sess.refreshToken:sess.t==PWH)?{user:OWNER,role:'admin',name:'Intech Engineers'}:(sess&&sess.role=='emp'&&CLOUD_ON&&/^(office1|emp[2-5])$/.test(sess.u)&&sess.refreshToken?{user:sess.u,role:'emp',name:sess.u}:null);
+let me=sess&&sess.u==OWNER&&(CLOUD_ON?sess.refreshToken:sess.t==PWH)?{user:OWNER,role:'admin',name:'Intech Engineers'}:(sess&&sess.role=='emp'&&!onPhone()&&CLOUD_ON&&/^(office1|emp[2-5])$/.test(sess.u)&&sess.refreshToken?{user:sess.u,role:'emp',name:sess.u}:null);
 const jf=async(u,o)=>{const r=await fetch(u,o),j=await r.json().catch(()=>null);if(!r.ok)throw new Error((j&&j.error&&(j.error.message||j.error))||('HTTP '+r.status));return j};
 async function token(){
  if(!sess)throw new Error('not signed in');
@@ -1500,7 +1505,10 @@ function loginView(){
   const bad=m=>{fails++;if(fails>=5){lock=Date.now()+30000;fails=0}e.textContent=m||'Wrong username or password.';b.disabled=false};
   try{
    if(lrole=='e'){
+    if(onPhone())return bad('Employee login works only on a computer, not on mobile or tablet.');
     const em=u.replace(/ /g,'');if(!CLOUD_ON||!/^(office1|emp[2-5])$/.test(em))return bad();
+    let inOffice=false;try{inOffice=await officeNet()}catch(e){return bad('Could not check the office network. Check the internet and try again.')}
+    if(!inOffice)return bad('Employee login works only from the office internet.');
     let j;try{j=await jf('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+CLOUD.apiKey,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:em+'@intechengineers.app',password:p,returnSecureToken:true})})}
     catch(x){return /INVALID_PASSWORD|INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND/.test(x.message)?bad():(e.textContent='Cloud login error: '+x.message,void(b.disabled=false))}
     sess={u:em,role:'emp',idToken:j.idToken,refreshToken:j.refreshToken,exp:Date.now()+(+j.expiresIn)*1000};
